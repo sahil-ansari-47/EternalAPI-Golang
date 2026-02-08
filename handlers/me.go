@@ -6,64 +6,94 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/labstack/echo/v5"
+
 	"github.com/sahil-ansari-47/eternal/db"
-	"go.mongodb.org/mongo-driver/bson"
-	"go.mongodb.org/mongo-driver/mongo/options"
+	"github.com/sahil-ansari-47/eternal/db/sqlc"
 )
 
 func MeHandler(c *echo.Context) error {
 	uid, ok := c.Get("uid").(string)
 	username, uOk := c.Get("username").(string)
+
 	if !ok || !uOk {
 		return echo.ErrUnauthorized
 	}
+
 	ctx, cancel := context.WithTimeout(c.Request().Context(), 10*time.Second)
 	defer cancel()
-	// 1. Fetch current user from DB to check last update
-	var existingUser db.User
-	err := db.UsersCollection.FindOne(ctx, bson.M{"uid": uid}).Decode(&existingUser)
+
+	q := sqlc.New(db.Postgres)
+
+	// ----------------------------------------------------
+	// 1. Fetch existing user (if any)
+	// ----------------------------------------------------
+	existingUser, err := q.GetUserByUID(ctx, uid)
+
+	needsSync := false
+	var oldEtag string
+
+	if err != nil {
+		// user not found → needs sync + insert
+		needsSync = true
+	} else {
+		oldEtag = existingUser.GithubAvatarEtag.String
+		if time.Since(existingUser.UpdatedAt.Time) > 24*time.Hour {
+			needsSync = true
+		}
+	}
+
+	// ----------------------------------------------------
+	// 2. GitHub Avatar URL + ETag check
+	// ----------------------------------------------------
 	imageUrl := fmt.Sprintf("https://github.com/%s.png", username)
-	newEtag := existingUser.GithubAvatarETag
-	needsSync := err != nil || time.Since(existingUser.UpdatedAt) > 24*time.Hour
-	// 2. Only check GitHub if the user is new or 24h have passed
+	newEtag := oldEtag
+
 	if needsSync {
 		client := &http.Client{Timeout: 3 * time.Second}
 		headRes, headErr := client.Head(imageUrl)
+
 		if headErr == nil && headRes.StatusCode == http.StatusOK {
 			newEtag = headRes.Header.Get("Etag")
 		}
 	}
-	// 3. Update User (Upsert)
-	var updatedUser db.User
-	update := bson.M{
-		"$set": bson.M{
-			"username":         username,
-			"avatar":           imageUrl,
-			"githubAvatarEtag": newEtag,
-			"updatedAt":        time.Now(),
-		},
-		"$setOnInsert": bson.M{
-			"createdAt": time.Now(),
-		},
-	}
-	opts := options.FindOneAndUpdate().SetUpsert(true).SetReturnDocument(options.After)
-	err = db.UsersCollection.FindOneAndUpdate(ctx, bson.M{"uid": uid}, update, opts).Decode(&updatedUser)
+
+	// ----------------------------------------------------
+	// 3. Upsert user (Insert or Update)
+	// ----------------------------------------------------
+	updatedUser, err := q.UpsertUser(ctx, sqlc.UpsertUserParams{
+		Uid:              uid,
+		Username:         username,
+		Avatar:           imageUrl,
+		GithubAvatarEtag: pgtype.Text{String: newEtag, Valid: newEtag != ""},
+	})
+
 	if err != nil {
-		return echo.NewHTTPError(http.StatusInternalServerError, "Database sync failed")
+		return echo.NewHTTPError(
+			http.StatusInternalServerError,
+			"Database sync failed",
+		)
 	}
-	// 4. Background update for friends list (Only if avatar changed)
-	if needsSync && existingUser.GithubAvatarETag != newEtag {
+
+	// ----------------------------------------------------
+	// 4. Background update for friends avatars (optional)
+	// ----------------------------------------------------
+	if needsSync && oldEtag != newEtag {
 		go func(targetUsername, targetAvatar string) {
-			bgCtx, bgCancel := context.WithTimeout(context.Background(), 15*time.Second)
-			defer bgCancel()
-			_, _ = db.UsersCollection.UpdateMany(
+			bgCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+
+			// Example:
+			// UPDATE friends SET avatar = $1 WHERE username = $2
+
+			_, _ = db.Postgres.Exec(
 				bgCtx,
-				bson.M{"friends.username": targetUsername},
-				bson.M{"$set": bson.M{"friends.$[friend].avatar": targetAvatar}},
-				options.Update().SetArrayFilters(options.ArrayFilters{
-					Filters: []interface{}{bson.M{"friend.username": targetUsername}},
-				}),
+				`UPDATE friends
+				 SET avatar = $1
+				 WHERE username = $2`,
+				targetAvatar,
+				targetUsername,
 			)
 		}(username, imageUrl)
 	}

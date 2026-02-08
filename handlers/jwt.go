@@ -18,7 +18,7 @@ type Claims struct {
 
 func GenerateJWT(user *db.User) (string, error) {
 	claims := Claims{
-		UID:      user.UID,
+		UID:      user.ID,
 		Username: user.Username,
 		RegisteredClaims: jwt.RegisteredClaims{
 			ExpiresAt: jwt.NewNumericDate(time.Now().Add(24 * time.Hour)),

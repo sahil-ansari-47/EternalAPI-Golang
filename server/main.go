@@ -12,7 +12,7 @@ import (
 
 func main() {
 	godotenv.Load(".env")
-	db.InitMongo()
+	db.InitPostgres()
 	e := echo.New()
 	e.Use(middleware.Recover())
 	api := e.Group("/api")
