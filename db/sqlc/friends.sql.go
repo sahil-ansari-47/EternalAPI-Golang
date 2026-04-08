@@ -27,7 +27,7 @@ func (q *Queries) AddFriend(ctx context.Context, arg AddFriendParams) error {
 }
 
 const getFriends = `-- name: GetFriends :many
-SELECT u.id, u.uid, u.username, u.avatar, u.github_avatar_etag, u.created_at, u.updated_at
+SELECT u.id, u.username, u.avatar, u.github_avatar_etag, u.created_at, u.updated_at
 FROM friends f
 JOIN users u ON u.id = f.friend_id
 WHERE f.user_id = $1
@@ -44,7 +44,6 @@ func (q *Queries) GetFriends(ctx context.Context, userID pgtype.UUID) ([]User, e
 		var i User
 		if err := rows.Scan(
 			&i.ID,
-			&i.Uid,
 			&i.Username,
 			&i.Avatar,
 			&i.GithubAvatarEtag,

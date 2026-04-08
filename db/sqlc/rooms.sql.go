@@ -50,7 +50,7 @@ func (q *Queries) CreateRoom(ctx context.Context, arg CreateRoomParams) (Room, e
 }
 
 const getRoomParticipants = `-- name: GetRoomParticipants :many
-SELECT u.id, u.uid, u.username, u.avatar, u.github_avatar_etag, u.created_at, u.updated_at
+SELECT u.id, u.username, u.avatar, u.github_avatar_etag, u.created_at, u.updated_at
 FROM room_participants rp
 JOIN users u ON u.id = rp.user_id
 WHERE rp.room_id = $1
@@ -67,7 +67,6 @@ func (q *Queries) GetRoomParticipants(ctx context.Context, roomID pgtype.UUID) (
 		var i User
 		if err := rows.Scan(
 			&i.ID,
-			&i.Uid,
 			&i.Username,
 			&i.Avatar,
 			&i.GithubAvatarEtag,

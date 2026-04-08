@@ -11,20 +11,39 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const getUserByUID = `-- name: GetUserByUID :one
-SELECT id, uid, username, avatar, github_avatar_etag, created_at, updated_at
+const getUserByID = `-- name: GetUserByID :one
+SELECT id, username, avatar, github_avatar_etag, created_at, updated_at
 FROM users
-WHERE uid = $1
+WHERE id = $1
 LIMIT 1
 `
 
 // db/queries/users.sql
-func (q *Queries) GetUserByUID(ctx context.Context, uid string) (User, error) {
-	row := q.db.QueryRow(ctx, getUserByUID, uid)
+func (q *Queries) GetUserByID(ctx context.Context, id pgtype.UUID) (User, error) {
+	row := q.db.QueryRow(ctx, getUserByID, id)
 	var i User
 	err := row.Scan(
 		&i.ID,
-		&i.Uid,
+		&i.Username,
+		&i.Avatar,
+		&i.GithubAvatarEtag,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+	)
+	return i, err
+}
+
+const getUserByUsername = `-- name: GetUserByUsername :one
+SELECT id, username, avatar, github_avatar_etag, created_at, updated_at
+FROM users
+WHERE username = $1
+`
+
+func (q *Queries) GetUserByUsername(ctx context.Context, username string) (User, error) {
+	row := q.db.QueryRow(ctx, getUserByUsername, username)
+	var i User
+	err := row.Scan(
+		&i.ID,
 		&i.Username,
 		&i.Avatar,
 		&i.GithubAvatarEtag,
@@ -36,23 +55,23 @@ func (q *Queries) GetUserByUID(ctx context.Context, uid string) (User, error) {
 
 const upsertUser = `-- name: UpsertUser :one
 INSERT INTO users (
-  uid,
+  id,
   username,
   avatar,
   github_avatar_etag
 )
 VALUES ($1, $2, $3, $4)
-ON CONFLICT (uid)
+ON CONFLICT (id)
 DO UPDATE SET
   username = EXCLUDED.username,
   avatar = EXCLUDED.avatar,
   github_avatar_etag = EXCLUDED.github_avatar_etag,
   updated_at = now()
-RETURNING id, uid, username, avatar, github_avatar_etag, created_at, updated_at
+RETURNING id, username, avatar, github_avatar_etag, created_at, updated_at
 `
 
 type UpsertUserParams struct {
-	Uid              string
+	ID               pgtype.UUID
 	Username         string
 	Avatar           string
 	GithubAvatarEtag pgtype.Text
@@ -60,7 +79,7 @@ type UpsertUserParams struct {
 
 func (q *Queries) UpsertUser(ctx context.Context, arg UpsertUserParams) (User, error) {
 	row := q.db.QueryRow(ctx, upsertUser,
-		arg.Uid,
+		arg.ID,
 		arg.Username,
 		arg.Avatar,
 		arg.GithubAvatarEtag,
@@ -68,7 +87,6 @@ func (q *Queries) UpsertUser(ctx context.Context, arg UpsertUserParams) (User, e
 	var i User
 	err := row.Scan(
 		&i.ID,
-		&i.Uid,
 		&i.Username,
 		&i.Avatar,
 		&i.GithubAvatarEtag,

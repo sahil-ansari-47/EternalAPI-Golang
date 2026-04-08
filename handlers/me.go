@@ -2,10 +2,13 @@ package handlers
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"time"
 
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/labstack/echo/v5"
 
@@ -14,7 +17,7 @@ import (
 )
 
 func MeHandler(c *echo.Context) error {
-	uid, ok := c.Get("uid").(string)
+	id, ok := c.Get("id").(string)
 	username, uOk := c.Get("username").(string)
 
 	if !ok || !uOk {
@@ -29,21 +32,27 @@ func MeHandler(c *echo.Context) error {
 	// ----------------------------------------------------
 	// 1. Fetch existing user (if any)
 	// ----------------------------------------------------
-	existingUser, err := q.GetUserByUID(ctx, uid)
-
+	parsedID, err := uuid.Parse(id)
+	if err != nil {
+		return echo.NewHTTPError(http.StatusBadRequest, "Invalid user ID")
+	}
 	needsSync := false
 	var oldEtag string
 
+	existingUser, err := q.GetUserByID(ctx, pgtype.UUID{Bytes: parsedID, Valid: true})
 	if err != nil {
-		// user not found → needs sync + insert
-		needsSync = true
+		if errors.Is(err, pgx.ErrNoRows) {
+			needsSync = true
+		} else {
+			// Real database error
+			return echo.NewHTTPError(http.StatusInternalServerError, "Database error")
+		}
 	} else {
 		oldEtag = existingUser.GithubAvatarEtag.String
 		if time.Since(existingUser.UpdatedAt.Time) > 24*time.Hour {
 			needsSync = true
 		}
 	}
-
 	// ----------------------------------------------------
 	// 2. GitHub Avatar URL + ETag check
 	// ----------------------------------------------------
@@ -63,7 +72,7 @@ func MeHandler(c *echo.Context) error {
 	// 3. Upsert user (Insert or Update)
 	// ----------------------------------------------------
 	updatedUser, err := q.UpsertUser(ctx, sqlc.UpsertUserParams{
-		Uid:              uid,
+		ID:               pgtype.UUID{Bytes: parsedID, Valid: true},
 		Username:         username,
 		Avatar:           imageUrl,
 		GithubAvatarEtag: pgtype.Text{String: newEtag, Valid: newEtag != ""},

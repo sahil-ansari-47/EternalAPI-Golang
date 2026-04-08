@@ -32,6 +32,11 @@ type Message struct {
 	CreatedAt pgtype.Timestamptz
 }
 
+type RevokedToken struct {
+	Token     string
+	RevokedAt pgtype.Timestamptz
+}
+
 type Room struct {
 	ID        pgtype.UUID
 	RoomID    string
@@ -47,7 +52,6 @@ type RoomParticipant struct {
 
 type User struct {
 	ID               pgtype.UUID
-	Uid              string
 	Username         string
 	Avatar           string
 	GithubAvatarEtag pgtype.Text

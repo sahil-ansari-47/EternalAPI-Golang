@@ -1,20 +1,24 @@
 -- db/queries/users.sql
--- name: GetUserByUID :one
+-- name: GetUserByID :one
 SELECT *
 FROM users
-WHERE uid = $1
+WHERE id = $1
 LIMIT 1;
 
+-- name: GetUserByUsername :one
+SELECT *
+FROM users
+WHERE username = $1;
 
 -- name: UpsertUser :one
 INSERT INTO users (
-  uid,
+  id,
   username,
   avatar,
   github_avatar_etag
 )
 VALUES ($1, $2, $3, $4)
-ON CONFLICT (uid)
+ON CONFLICT (id)
 DO UPDATE SET
   username = EXCLUDED.username,
   avatar = EXCLUDED.avatar,

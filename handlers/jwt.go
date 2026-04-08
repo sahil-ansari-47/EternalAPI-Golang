@@ -11,14 +11,14 @@ import (
 )
 
 type Claims struct {
-	UID      string `json:"uid"`
+	UserID   string `json:"userId"`
 	Username string `json:"username"`
 	jwt.RegisteredClaims
 }
 
 func GenerateJWT(user *db.User) (string, error) {
 	claims := Claims{
-		UID:      user.ID,
+		UserID:   user.ID,
 		Username: user.Username,
 		RegisteredClaims: jwt.RegisteredClaims{
 			ExpiresAt: jwt.NewNumericDate(time.Now().Add(24 * time.Hour)),
@@ -51,7 +51,7 @@ func JWTMiddleware(next echo.HandlerFunc) echo.HandlerFunc {
 			return echo.ErrUnauthorized
 		}
 
-		c.Set("uid", claims.UID)
+		c.Set("id", claims.UserID)
 		c.Set("username", claims.Username)
 
 		return next(c)

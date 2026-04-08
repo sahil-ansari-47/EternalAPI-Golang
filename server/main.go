@@ -15,12 +15,14 @@ func main() {
 	db.InitPostgres()
 	e := echo.New()
 	e.Use(middleware.Recover())
-	api := e.Group("/api")
-	api.Use(handlers.JWTMiddleware)
-	api.GET("users/me", handlers.MeHandler)
+	auth := e.Group("/api")
+	auth.Use(handlers.JWTMiddleware)
+	auth.GET("users/me", handlers.MeHandler)
 	e.GET("/", func(c *echo.Context) error {
 		return c.String(http.StatusOK, "Health Check!")
 	})
+	e.POST("/api/auth/logout", handlers.LogoutHandler)
+	e.POST("/api/auth/login", handlers.LoginHandler)
 	if err := e.Start(":1323"); err != nil {
 		e.Logger.Error("failed to start server", "error", err)
 	}
